@@ -107,3 +107,5 @@ The [skill index](pstack/skills/pstack/index.md) maps the source to condensed in
 A light review of neighboring plugins informed the workflow. Agent Compatibility checks whether startup instructions actually work. Orchestrate isolates worker ownership. Thermos separates correctness review from code quality. Ralph Loop makes the stopping condition explicit. Cursor Team Kit exercises real interfaces. These ideas are integrated into pstack without installing those plugins.
 
 Adapted from `plugins-main/plugins-main/pstack`. See [the MIT license](pstack/LICENSE).
+
+[Intentional pilot failure](missing-pilot-target.md)
