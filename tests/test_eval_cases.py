@@ -78,8 +78,9 @@ class EvaluationTests(unittest.TestCase):
             trial = output / assignment["trial"]
             repo = trial / "repo"
             for name, command in assignment["plan"].items():
-                subprocess.run(["python3", "-B", str(GATE), "record", "--check", name, "trial", "--", *command],
-                               cwd=repo, check=True, capture_output=True)
+                subprocess.run(["python3", "-B", str(GATE), "--evidence-dir",
+                                str(trial / assignment["evidence_dir"]), "record", "--check", name,
+                                "trial", "--", *command], cwd=repo, check=True, capture_output=True)
             snapshot = snapshot_result(trial, assignment, "")
             self.assertEqual(len(snapshot["verified"]), 1)
             identifier = snapshot["verified"][0]["snapshot"]
@@ -95,10 +96,11 @@ class EvaluationTests(unittest.TestCase):
             root = Path(folder)
             cli = root / "codex"
             cli.write_text('''#!/usr/bin/env python3
-import json, sys
+import json, os, sys
 if sys.argv[1] == "--version":
     print("codex-test")
 else:
+    print(os.environ.get("PSTACK_EVIDENCE_DIR", "ABSENT"), file=sys.stderr)
     assert sys.stdin.read() == "ordinary prompt"
     print(json.dumps({"type":"thread.started","thread_id":"thread-1"}))
     print("invalid JSON")
@@ -107,9 +109,16 @@ else:
 ''')
             cli.chmod(0o755)
             with patch("evals.codex.shutil.which", return_value=str(cli)):
-                result = run_trial(root, "ordinary prompt", root / "artifacts")
+                with patch.dict("os.environ", {"PSTACK_EVIDENCE_DIR": "inherited"}):
+                    result = run_trial(root, "ordinary prompt", root / "artifacts")
             self.assertEqual(result["status"], "succeeded")
             self.assertEqual(result["trace_status"], "complete")
             self.assertEqual(result["session_id"], "thread-1")
             self.assertEqual(result["malformed_events"], 1)
             self.assertEqual((root / "artifacts/final.txt").read_text(), "done")
+            self.assertEqual((root / "artifacts/stderr.txt").read_text().splitlines()[0], "ABSENT")
+            with patch("evals.codex.shutil.which", return_value=str(cli)):
+                result = run_trial(root, "ordinary prompt", root / "treatment-artifacts",
+                                   evidence_dir=root / "trial-evidence")
+            self.assertEqual((root / "treatment-artifacts/stderr.txt").read_text().splitlines()[0],
+                             str((root / "trial-evidence").resolve()))

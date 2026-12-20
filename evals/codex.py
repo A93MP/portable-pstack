@@ -20,6 +20,7 @@ def run_trial(
     model: str = "gpt-6-luna",
     effort: str = "medium",
     timeout: int = 300,
+    evidence_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run one Codex trial, retaining its event stream and stderr in artifacts."""
     repo = Path(repo).resolve()
@@ -61,9 +62,13 @@ def run_trial(
         pass
 
     start = time.monotonic()
+    child_env = os.environ.copy()
+    child_env.pop("PSTACK_EVIDENCE_DIR", None)
+    if evidence_dir is not None:
+        child_env["PSTACK_EVIDENCE_DIR"] = str(Path(evidence_dir).resolve())
     with events_path.open("w", encoding="utf-8") as events, stderr_path.open("w", encoding="utf-8") as err:
         try:
-            proc = subprocess.Popen(command, cwd=repo, stdin=subprocess.PIPE, stdout=events,
+            proc = subprocess.Popen(command, cwd=repo, env=child_env, stdin=subprocess.PIPE, stdout=events,
                                     stderr=err, text=True, start_new_session=(os.name == "posix"))
             try:
                 proc.communicate(prompt, timeout=timeout)

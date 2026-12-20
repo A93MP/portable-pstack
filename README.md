@@ -50,6 +50,17 @@ python3 "$gate" verify order-17 --check suite --check diff
 
 A successful verification prints a snapshot ID. Use a new task ID for each run. Run checks sequentially in a checkout with one writer. The latest result per name lives under the Git directory in `pstack/<task>/`. Output streams to the terminal. The record stores status, timing, a command digest and snapshot IDs. Keep credentials out of arguments and logs.
 
+When Git metadata is read-only, use a fresh, writable directory outside the checkout for the entire task:
+
+```sh
+evidence=$(python3 -c 'import tempfile; print(tempfile.mkdtemp(prefix="pstack-"))')
+python3 "$gate" --evidence-dir "$evidence" record --check suite order-17 -- python3 -m unittest discover
+python3 "$gate" --evidence-dir "$evidence" record --check diff order-17 -- git diff --check HEAD
+python3 "$gate" --evidence-dir "$evidence" verify order-17 --check suite --check diff
+```
+
+The host can set `PSTACK_EVIDENCE_DIR` to the same absolute directory for all invocations. The explicit `--evidence-dir` option overrides it and goes before `record` or `verify`. Records live at `<directory>/<task>/<check>.json` and are bound to the canonical checkout path as well as the snapshot. Moving the checkout or changing the evidence location requires recording and verifying again. Retain the directory path with the task handoff. A temporary directory's lifetime depends on the environment.
+
 For stronger coverage, put a plan in a trusted location before work starts. Compare against a copy the implementing agent cannot edit. The plan maps each required name to its exact argument list.
 
 ```json
@@ -59,7 +70,20 @@ For stronger coverage, put a plan in a trusted location before work starts. Comp
 }
 ```
 
-Use `python3 "$gate" verify order-17 --plan /trusted/checks.json` after recording. This rejects missing checks and substituted commands. Named verification alone checks only the names supplied. Pick a diff range against the intended base when reviewing committed changes.
+Use `python3 "$gate" verify order-17 --plan /trusted/checks.json` after recording, with the same evidence location selected above. This rejects missing checks and substituted commands. Named verification alone checks only the names supplied. Pick a diff range against the intended base when reviewing committed changes.
+
+## Execute a trusted plan independently
+
+An independent CI job can use `run` to execute every command itself against a clean candidate checkout. The job supplies the full expected commit ID, an external copy of the runner and trusted plan, an external evidence directory, and a fresh task ID.
+
+```sh
+python3 /trusted/pstack/check.py --evidence-dir /job/evidence run job-42 \
+  --commit "$EXPECTED_HEAD" --plan /trusted/checks.json
+```
+
+The runner validates the complete plan before starting checks. It requires the exact HEAD, a clean full checkout, and a previously unused task directory. It runs each check sequentially, retains the result of each execution, and verifies that the final snapshot and all plan records match. A failed check, mutation, altered evidence, missing result, or stale candidate produces a nonzero exit. `--timeout` sets the timeout per command. A successful run prints the verified snapshot and commit ID.
+
+The independent job must control the checkout, plan, verifier, subprocess permissions and final required CI status. Tests must exercise meaningful behavior and report failures, including skipped or empty required suites. The host must isolate candidate code, protect the trusted plan and runner from its writes, and withhold publication credentials from the checking process. Configure branch protection and review policies through the repository host. The local `run` command supplies the aggregate check result for that boundary.
 
 **Trust boundary.** The runner compares HEAD, staged entries, tracked and nonignored untracked file contents, modes and symlink targets before and after each command. A changed snapshot invalidates results. It reads all those files on each pass, so large checkouts cost more. It needs a Git baseline and writable evidence directory. Populated submodules and special files are unsupported. Ignored build products, environment changes, external services and transient changes between snapshots remain outside coverage.
 

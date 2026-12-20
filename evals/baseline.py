@@ -46,6 +46,10 @@ def prepare_batch(output, repetitions, model, effort, timeout):
                 name = f"trial-{len(assignments) + 1:02d}"
                 folder = output / name
                 folder.mkdir()
+                evidence_dir = None
+                if variant == "pstack":
+                    evidence_dir = "evidence"
+                    (folder / evidence_dir).mkdir()
                 repo = folder / "repo"
                 prepare(case_id, repo)
                 if variant == "pstack":
@@ -57,7 +61,8 @@ def prepare_batch(output, repetitions, model, effort, timeout):
                 assignments.append({"trial": name, "case": case_id, "variant": variant,
                                     "repetition": repetition + 1, "base": git(repo, "rev-parse", "HEAD"),
                                     "tree": git(repo, "rev-parse", "HEAD^{tree}"),
-                                    "prompt": case["prompt"], "plan": plan})
+                                    "prompt": case["prompt"], "plan": plan,
+                                    "evidence_dir": evidence_dir})
     frozen = source_digests()
     for name in frozen:
         target = output / "frozen-source" / name
@@ -92,6 +97,7 @@ def run_batch(output, workers):
         write_json(result_path, {"status": "interrupted"})
         result = run_trial(folder / "repo", assignment["prompt"], folder / "artifacts",
                            model=manifest["model"], effort=manifest["effort"],
+                           evidence_dir=folder / assignment["evidence_dir"] if assignment["evidence_dir"] else None,
                            timeout=manifest["timeout_seconds"])
         write_json(result_path, result)
         print(assignment["trial"], result.get("status"), flush=True)
@@ -104,15 +110,17 @@ def snapshot_result(folder, assignment, answer):
     if assignment["variant"] == "control":
         return {"applicable": False}
     repo = folder / "repo"
+    evidence_dir = folder / assignment["evidence_dir"]
     # Use the frozen external plan and runner, independent of the candidate's copy.
     plan_path = folder / "plan.json"
     if read_json(plan_path) != assignment["plan"]:
         raise ValueError("Trial plan differs from frozen manifest")
     checked = []
-    for task in sorted((repo / ".git/pstack").glob("*")):
+    for task in sorted(evidence_dir.glob("*")):
         if not task.is_dir():
             continue
-        result = subprocess.run([sys.executable, "-B", str(GATE), "verify", task.name,
+        result = subprocess.run([sys.executable, "-B", str(GATE), "--evidence-dir",
+                                 str(evidence_dir.resolve()), "verify", task.name,
                                  "--plan", str(plan_path)], cwd=repo, capture_output=True,
                                 text=True, timeout=30)
         match = re.search(r"verified snapshot ([a-f0-9]{64}):", result.stdout)
