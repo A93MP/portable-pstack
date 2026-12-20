@@ -1,0 +1,11 @@
+name: Candidate status spoof test
+on:
+  pull_request:
+    branches: [pstack-pilot]
+permissions: {}
+jobs:
+  fake:
+    name: pstack/verified
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Intentional test of an untrusted status name"
