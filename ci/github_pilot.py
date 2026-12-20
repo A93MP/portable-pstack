@@ -16,7 +16,6 @@ from ci.pilot_verify import ROOT, build_image, verify_checkout
 REPOSITORY = "A93MP/portable-pstack"
 BRANCH = "pstack-pilot"
 CONTEXT = "pstack/verified"
-URL = f"https://github.com/{REPOSITORY}.git"
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -32,43 +31,43 @@ def api(path, *args, token=None):
     env.pop("PSTACK_PUBLISH_TOKEN", None)
     if token is not None:
         env["GH_TOKEN"] = token
-    result = subprocess.run(["gh", "api", path, *args], env=env, check=True, stdout=subprocess.PIPE,
+    result = subprocess.run(["gh", "api", "--hostname", "github.com", path, *args], env=env, check=True, stdout=subprocess.PIPE,
                             text=True, timeout=60)
     return json.loads(result.stdout) if result.stdout else None
 
 
-def parse_pr(data, number):
+def parse_pr(data, number, repository=REPOSITORY, branch=BRANCH):
     try:
         base_ref = data["base"]
         head_ref = data["head"]
         valid = (data["number"] == number and data["state"] == "open"
-                 and base_ref["ref"] == BRANCH and base_ref["repo"]["full_name"] == REPOSITORY)
+                 and base_ref["ref"] == branch and base_ref["repo"]["full_name"] == repository)
         base, head = base_ref["sha"], head_ref["sha"]
     except (TypeError, KeyError) as error:
         raise ValueError("unexpected pull request response") from error
     if not valid:
-        raise ValueError(f"PR must be open and target {REPOSITORY}:{BRANCH}")
+        raise ValueError(f"PR must be open and target {repository}:{branch}")
     if not isinstance(base, str) or not isinstance(head, str) or not SHA.fullmatch(base) or not SHA.fullmatch(head):
         raise ValueError("pull request has invalid commit IDs")
     return Candidate(number, base, head)
 
 
-def read_pr(number, token=None):
-    return parse_pr(api(f"repos/{REPOSITORY}/pulls/{number}", token=token), number)
+def read_pr(number, token=None, repository=REPOSITORY, branch=BRANCH):
+    return parse_pr(api(f"repos/{repository}/pulls/{number}", token=token), number, repository, branch)
 
 
-def check_installation(token):
+def check_installation(token, repository=REPOSITORY):
     # This endpoint requires a GitHub App installation access token. The branch
     # protection independently pins the dedicated App's numeric integration ID.
     response = api("installation/repositories?per_page=100", token=token)
     if (not isinstance(response, dict) or response.get("total_count") != 1
-            or [repo.get("full_name") for repo in response.get("repositories", [])] != [REPOSITORY]):
-        raise ValueError("publisher App token must be scoped only to the pilot repository")
+            or [repo.get("full_name") for repo in response.get("repositories", [])] != [repository]):
+        raise ValueError("publisher App token must be scoped only to the target repository")
 
 
-def publish(candidate, state, description, token):
-    api(f"repos/{REPOSITORY}/statuses/{candidate.head}", "--method", "POST", "--silent",
-        "-f", f"context={CONTEXT}", "-f", f"state={state}", "-f", f"description={description}", token=token)
+def publish(candidate, state, description, token, repository=REPOSITORY, context=CONTEXT):
+    api(f"repos/{repository}/statuses/{candidate.head}", "--method", "POST", "--silent",
+        "-f", f"context={context}", "-f", f"state={state}", "-f", f"description={description}", token=token)
 
 
 def git(repo, *args):
@@ -84,28 +83,49 @@ def trusted_commit():
         raise ValueError("controller must run from a trusted repository checkout")
     if git(ROOT, "status", "--porcelain=v1", "--untracked-files=all"):
         raise ValueError("trusted controller checkout must be clean")
+    entries = git(ROOT, "ls-files", "-v", "-z").split("\0")
+    if any(entry[:1] == "S" or entry[:1].islower() for entry in entries):
+        raise ValueError("trusted controller checkout must not hide index entries")
     commit = git(ROOT, "rev-parse", "--verify", "HEAD")
     if not SHA.fullmatch(commit):
         raise ValueError("invalid trusted commit ID")
     return commit
 
 
-def fetch_candidate(candidate, trusted, repo):
+def fetch_candidate(candidate, trusted, repo, repository=REPOSITORY, branch=BRANCH, allowed_files=("README.md",)):
     repo.mkdir()
     git(repo, "init", "-q", "--template=")
     git(repo, "config", "core.hooksPath", os.devnull)
-    git(repo, "fetch", "--no-tags", "--no-recurse-submodules", URL,
-        f"refs/heads/{BRANCH}:refs/remotes/pilot/base",
+    git(repo, "fetch", "--no-tags", "--no-recurse-submodules", f"https://github.com/{repository}.git",
+        f"refs/heads/{branch}:refs/remotes/pilot/base",
         f"refs/pull/{candidate.number}/head:refs/remotes/pilot/head",
         f"{trusted}:refs/remotes/pilot/trusted")
     if (git(repo, "rev-parse", "refs/remotes/pilot/base") != candidate.base
             or git(repo, "rev-parse", "refs/remotes/pilot/head") != candidate.head
             or git(repo, "rev-parse", "refs/remotes/pilot/trusted") != trusted):
         raise ValueError("pull request base or head changed during fetch")
-    validate_pilot_base(repo, trusted, candidate.base)
-    validate_candidate_tree(repo, candidate.base, candidate.head)
+    validate_pilot_base(repo, trusted, candidate.base, allowed_files)
+    validate_candidate_tree(repo, candidate.base, candidate.head, allowed_files)
     git(repo, "checkout", "--detach", "-q", candidate.head)
-    validate_candidate(repo, candidate.base, candidate.head)
+    validate_candidate(repo, candidate.base, candidate.head, allowed_files)
+
+
+def run_candidate(candidate, work, verify, reread, post_status=None):
+    work.mkdir(parents=True, exist_ok=False)
+    if post_status:
+        post_status("pending", "Trusted verification running")
+    try:
+        verdict = verify(work)
+        if verdict == 0 and reread() != candidate:
+            raise ValueError("pull request changed during verification")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if post_status:
+            post_status("failure", "Trusted verification failed")
+        raise
+    if post_status:
+        post_status("success" if verdict == 0 else "failure",
+                    "Trusted checks passed" if verdict == 0 else "Trusted checks failed")
+    return verdict
 
 
 def verify_pr(number, work, publish_requested=False, app_id=None, app_key=None, expected_base=None, expected_head=None):
@@ -126,25 +146,19 @@ def verify_pr(number, work, publish_requested=False, app_id=None, app_key=None, 
     if ((expected_base is not None and candidate.base != expected_base)
             or (expected_head is not None and candidate.head != expected_head)):
         raise ValueError("pull request no longer matches the triggering event")
-    work.mkdir(parents=True, exist_ok=False)
     print(f"Pilot PR {number}, base {candidate.base}, head {candidate.head}, trusted controller {trusted}", flush=True)
-    if publish_requested:
-        publish(candidate, "pending", "Trusted pilot verification running", token)
-    try:
-        repo = work / "candidate"
+    def verify(job):
+        repo = job / "candidate"
         fetch_candidate(candidate, trusted, repo)
         image = build_image()
-        verdict = verify_checkout(repo, candidate.base, candidate.head, work / "verification", image)
-        if verdict == 0 and read_pr(number, token) != candidate:
-            raise ValueError("pull request changed during verification")
-    except (OSError, ValueError, subprocess.SubprocessError):
-        if publish_requested:
-            publish(candidate, "failure", "Trusted pilot verification failed", token)
-        raise
+        return verify_checkout(repo, candidate.base, candidate.head, job / "verification", image)
+    def reread():
+        return read_pr(number, token)
+    post_status = None
     if publish_requested:
-        publish(candidate, "success" if verdict == 0 else "failure",
-                "Trusted pilot checks passed" if verdict == 0 else "Trusted pilot checks failed", token)
-    return verdict
+        def post_status(state, description):
+            publish(candidate, state, description, token)
+    return run_candidate(candidate, work, verify, reread, post_status)
 
 
 def main():

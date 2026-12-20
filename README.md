@@ -12,6 +12,8 @@ python3 install.py --opt-in /path/to/repository
 
 This copies the skill into `.agents/skills/pstack/` and appends [the workflow](AGENTS.snippet.md) to the root `AGENTS.md`. Review the changes and start a fresh Codex session in that project. Omit `--opt-in` for manual use only. Repeating the same install is safe. If the installed copy differs, the installer stops so you can review local customizations. For removal, remove the installed copy and only the pstack section from the instructions.
 
+With `--plan /trusted/checks.json`, the installer also copies a validated author check plan into `.pstack/checks.json`. Review and commit that configuration with the project. Independent verification uses the owner's external copy.
+
 Try a task in a disposable branch first.
 
 ```text
@@ -86,6 +88,8 @@ The runner validates the complete plan before starting checks. It requires the e
 The independent job must control the checkout, plan, verifier, subprocess permissions and final required CI status. Tests must exercise meaningful behavior and report failures, including skipped or empty required suites. The host must isolate candidate code, protect the trusted plan and runner from its writes, and withhold publication credentials from the checking process. Configure branch protection and review policies through the repository host. The local `run` command supplies the aggregate check result for that boundary.
 
 See the [repository-specific GitHub pilot](ci/PILOT.md) for a narrow first enforcement experiment with a separate status-publishing App and a protected disposable branch.
+
+For other repositories, follow the [reusable project profile setup](ci/PROJECTS.md) to generate owner-controlled checks and protection settings and run the generic independent verifier.
 
 **Trust boundary.** The runner compares HEAD, staged entries, tracked and nonignored untracked file contents, modes and symlink targets before and after each command. A changed snapshot invalidates results. It reads all those files on each pass, so large checkouts cost more. It needs a Git baseline and writable evidence directory. Populated submodules and special files are unsupported. Ignored build products, environment changes, external services and transient changes between snapshots remain outside coverage.
 

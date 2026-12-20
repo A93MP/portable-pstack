@@ -162,8 +162,12 @@ def read_plan(path):
     if not path.is_file():
         raise ValueError("verification plan must be a regular file")
     plan = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+    return validate_plan(plan)
+
+
+def validate_plan(plan):
     if (not isinstance(plan, dict) or not plan
-            or any(not NAME_RE.fullmatch(name) or not isinstance(cmd, list)
+            or any(not isinstance(name, str) or not NAME_RE.fullmatch(name) or not isinstance(cmd, list)
                    or not cmd or not all(isinstance(arg, str) and "\0" not in arg for arg in cmd)
                    or not cmd[0] for name, cmd in plan.items())):
         raise ValueError("plan must map check names to nonempty command arrays")

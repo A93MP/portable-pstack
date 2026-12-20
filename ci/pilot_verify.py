@@ -31,36 +31,61 @@ def build_image():
     return image
 
 
-def container_command(repo, image, name, command):
-    return ["docker", "run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
+def container_command(repo, image, name, command, read_only=False):
+    args = ["docker", "run", "--rm", "--name", name, "--pull=never", "--network=none", "--read-only",
             "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=256", "--memory=2g", "--cpus=2",
             "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,mode=1777",
             "--env", "HOME=/tmp", "--env", "PYTHONDONTWRITEBYTECODE=1",
-            "--mount", f"type=bind,source={repo},target=/candidate",
-            "--mount", f"type=bind,source={ROOT / 'ci'},target=/policy,readonly",
-            "--workdir", "/candidate", image, *command]
+            "--workdir", "/candidate"]
+    if read_only:
+        # A code candidate must never rewrite the checkout or Git metadata used
+        # by the host verifier. Do not mount the owner's policy directory.
+        return [*args, "--mount", f"type=bind,source={repo},target=/candidate,readonly",
+                f"--entrypoint={command[0]}", image, *command[1:]]
+    return [*args, "--mount", f"type=bind,source={repo},target=/candidate",
+            "--mount", f"type=bind,source={ROOT / 'ci'},target=/policy,readonly", image, *command]
 
 
 def verify_checkout(repo, base, head, work, image):
+    validate_candidate(repo, base, head)
+    commands = {"suite": ["python3", "-B", "/policy/pilot_suite.py"],
+                "smoke": ["python3", "-B", "tests/codex_smoke.py"],
+                "diff": ["git", "diff", "--check", base, head]}
+    return run_isolated_checks(repo, head, work, image, commands)
+
+
+def run_isolated_checks(repo, head, work, image, commands, *, read_only=False, host_checks=None):
     repo = repo.resolve()
     work = work.resolve()
-    validate_candidate(repo, base, head)
     if work == repo or repo in work.parents or work == ROOT or ROOT in work.parents:
         raise ValueError("pilot work directory must be outside both checkouts")
     if not IMAGE_ID.fullmatch(image):
         raise ValueError("pilot image must be an immutable Docker image ID")
     work.mkdir(parents=True, exist_ok=False)
     task = "pilot-" + uuid.uuid4().hex
-    commands = {"suite": ["python3", "-B", "/policy/pilot_suite.py"],
-                "smoke": ["python3", "-B", "tests/codex_smoke.py"],
-                "diff": ["git", "diff", "--check", base, head]}
+    env = check_environment()
+    if read_only:
+        # Empty client configuration avoids automatic injection of proxy settings.
+        docker_config = work / "docker-config"
+        docker_config.mkdir(mode=0o700)
+        (docker_config / "config.json").write_text("{}\n", encoding="utf-8")
+        env["DOCKER_CONFIG"] = str(docker_config)
+        metadata = json.loads(subprocess.check_output(["docker", "image", "inspect", image], env=env,
+                                                      text=True, timeout=30))
+        if (len(metadata) != 1 or metadata[0].get("Id") != image
+                or metadata[0].get("Config", {}).get("Volumes")):
+            raise ValueError("approved image must be present locally without declared writable volumes")
     names = {check: f"{task}-{check}" for check in commands}
-    plan = {check: container_command(repo, image, names[check], command) for check, command in commands.items()}
+    plan = {check: container_command(repo, image, names[check], command, read_only)
+            for check, command in commands.items()}
+    if host_checks:
+        if plan.keys() & host_checks.keys():
+            raise ValueError("host check name conflicts with project check")
+        plan.update(host_checks)
     plan_path = work / "plan.json"
     plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
     evidence = work / "evidence"
     print(f"Pilot evidence: {work}", flush=True)
-    env = check_environment()
     try:
         return subprocess.run([sys.executable, "-B", str(RUNNER), "--root", str(repo),
                                "--evidence-dir", str(evidence), "run", task, "--commit", head,

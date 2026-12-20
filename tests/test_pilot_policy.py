@@ -92,6 +92,37 @@ class PilotPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_pilot_base(self.repo, self.base, changed)
 
+    def test_custom_multiple_paths_across_commits(self):
+        (self.repo / "src.py").write_text("one\n")
+        (self.repo / "docs.md").write_text("one\n")
+        self.git("add", "src.py", "docs.md")
+        self.git("commit", "-qm", "bootstrap allowed files")
+        trusted = self.git("rev-parse", "HEAD")
+        (self.repo / "src.py").write_text("two\n")
+        self.git("add", "src.py")
+        self.git("commit", "-qm", "first")
+        (self.repo / "docs.md").write_text("two\n")
+        head = self.candidate("docs.md", "three\n")
+        allowed = ("README.md", "src.py", "docs.md")
+        validate_candidate(self.repo, trusted, head, allowed)
+        validate_pilot_base(self.repo, trusted, trusted, allowed)
+
+    def test_custom_policy_rejects_forbidden_and_missing(self):
+        head = self.candidate("src.py")
+        with self.assertRaises(ValueError):
+            validate_candidate(self.repo, self.base, head, ("README.md", "src.py"))
+        with self.assertRaises(ValueError):
+            validate_candidate(self.repo, self.base, head, ("README.md", "missing.py"))
+
+    def test_custom_approved_code_and_noop_base(self):
+        (self.repo / "src.py").write_text("base\n")
+        self.git("add", "src.py")
+        self.git("commit", "-qm", "add source")
+        base = self.git("rev-parse", "HEAD")
+        head = self.candidate("src.py", "approved\n")
+        validate_candidate(self.repo, base, head, ["README.md", "src.py"])
+        validate_pilot_base(self.repo, base, base, ["README.md", "src.py"])
+
 
 if __name__ == "__main__":
     unittest.main()
