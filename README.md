@@ -111,3 +111,5 @@ Adapted from `plugins-main/plugins-main/pstack`. See [the MIT license](pstack/LI
 Pilot verification uses a dedicated branch for README-only candidates.
 
 The disposable pilot requires verified pull requests for README changes.
+
+Independent approval is required after the verification status passes.
