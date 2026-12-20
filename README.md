@@ -109,3 +109,5 @@ A light review of neighboring plugins informed the workflow. Agent Compatibility
 Adapted from `plugins-main/plugins-main/pstack`. See [the MIT license](pstack/LICENSE).
 
 Pilot verification uses a dedicated branch for README-only candidates.
+
+The disposable pilot requires verified pull requests for README changes.
