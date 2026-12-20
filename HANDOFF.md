@@ -30,11 +30,15 @@ the Codex smoke test. Report failures and any missing snapshot evidence.
 Keep work local unless publication is authorized for this repository.
 ```
 
-This handoff leaves that opt-in to the owner. The [consumer snippet](AGENTS.snippet.md) points to a different location. The shipped skill disables implicit selection, so a plain prompt depends on the agent following the file instruction. A source path works without registering a skill.
+This checkout now opts in through its root [AGENTS.md](AGENTS.md), using the current source skill and explicit package checks. The [consumer snippet](AGENTS.snippet.md) points to a different location. The shipped skill disables implicit selection, so a plain prompt depends on the agent following the file instruction. A source path works without registering a skill.
 
 For a literal `$pstack` in the skill picker, run `python3 install.py .` from `plugins/` and start a fresh session there. This creates a separate copy in `.agents/skills/pstack/`. Avoid this approach while editing the source. The installer refuses to overwrite a differing copy. Use a disposable project for installation tests. Codex CLI 0.177.3 discovered the copied folder in local trials with and without Git. A relative directory symlink was missed in both trials.
 
-This workspace currently has no usable Git baseline. The package tests use temporary Git repositories. For snapshot checks on this package itself, use a real checkout with a baseline commit and run from its Git root. Keep the original reference outside that checkout.
+This workspace has a Git baseline. Run snapshot checks from its Git root. Restrictive host sandboxes may prevent writing local evidence under `.git/pstack`; the skill describes the fallback and reporting requirement. The package tests and behavioral trials use temporary Git repositories.
+
+## Behavioral evaluation
+
+The [baseline procedure](evals/README.md) defines repeatable, ordinary engineering tasks, an opt-in and control arm, independent product checks, and separate snapshot compliance measures. Start here before changing the workflow or developing independent enforcement. The Python preparation and grading code is host-independent; the Codex executor is an optional adapter. Retain all assigned trials and record the actual execution conditions when comparing future variants.
 
 ## Translate AGENTS.md into mechanical controls
 
