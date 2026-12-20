@@ -1,0 +1,6 @@
+interface:
+  display_name: "pstack"
+  short_description: "Verify engineering work against the current checkout"
+  default_prompt: "Use $pstack to fix this defect and show the failing and passing reproduction."
+policy:
+  allow_implicit_invocation: false
