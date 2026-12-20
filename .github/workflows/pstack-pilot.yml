@@ -1,9 +1,12 @@
 name: Pstack pilot verification
 
 on:
-  pull_request_target:
-    branches: [pstack-pilot]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open pstack-pilot pull request to verify
+        required: true
+        type: number
 
 permissions:
   contents: read
@@ -16,21 +19,21 @@ jobs:
     steps:
       - name: Fetch the trusted controller
         shell: bash
+        env:
+          PILOT_BOOTSTRAP_SHA: 60c3603ade7773b8b9efeb9e38dfb3ab65d071e8
         run: |
           set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/develop
           trusted="$RUNNER_TEMP/pstack-trusted"
           git init -q "$trusted"
-          git -C "$trusted" fetch --no-tags --depth=1 https://github.com/A93MP/portable-pstack.git "$GITHUB_SHA"
-          git -C "$trusted" checkout --detach -q "$GITHUB_SHA"
+          git -C "$trusted" fetch --no-tags --depth=1 https://github.com/A93MP/portable-pstack.git "$PILOT_BOOTSTRAP_SHA"
+          git -C "$trusted" checkout --detach -q "$PILOT_BOOTSTRAP_SHA"
       - name: Verify the exact pilot candidate
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/pstack-trusted"
-          python3 -B -m ci.github_pilot --pr "$PR_NUMBER" --work-dir "$RUNNER_TEMP/pstack-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --expected-base "$EXPECTED_BASE" --expected-head "$EXPECTED_HEAD"
+          python3 -B -m ci.github_pilot --pr "$PR_NUMBER" --work-dir "$RUNNER_TEMP/pstack-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
