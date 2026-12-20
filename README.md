@@ -85,6 +85,8 @@ The runner validates the complete plan before starting checks. It requires the e
 
 The independent job must control the checkout, plan, verifier, subprocess permissions and final required CI status. Tests must exercise meaningful behavior and report failures, including skipped or empty required suites. The host must isolate candidate code, protect the trusted plan and runner from its writes, and withhold publication credentials from the checking process. Configure branch protection and review policies through the repository host. The local `run` command supplies the aggregate check result for that boundary.
 
+See the [repository-specific GitHub pilot](ci/PILOT.md) for a narrow first enforcement experiment with a separate status-publishing App and a protected disposable branch.
+
 **Trust boundary.** The runner compares HEAD, staged entries, tracked and nonignored untracked file contents, modes and symlink targets before and after each command. A changed snapshot invalidates results. It reads all those files on each pass, so large checkouts cost more. It needs a Git baseline and writable evidence directory. Populated submodules and special files are unsupported. Ignored build products, environment changes, external services and transient changes between snapshots remain outside coverage.
 
 Local records are editable. A model can skip instructions, and a passing test can miss a defect. For consequential changes, require independently controlled CI on the PR head, protect the target branch and run the actual user flow. Treat the local handoff as evidence to check. The skill does not install hooks, enforce branch protection or run a background service.
