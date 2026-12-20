@@ -108,4 +108,4 @@ A light review of neighboring plugins informed the workflow. Agent Compatibility
 
 Adapted from `plugins-main/plugins-main/pstack`. See [the MIT license](pstack/LICENSE).
 
-[Intentional pilot failure](missing-pilot-target.md)
+Pilot verification uses a dedicated branch for README-only candidates.
